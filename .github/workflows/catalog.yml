@@ -1,0 +1,16 @@
+name: Validate Android development downloads
+on:
+  workflow_dispatch:
+  push:
+    branches: [draft/androlator-runtime]
+    paths: [engine/build/catalog.py, .github/workflows/catalog.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 engine/build/catalog.py catalog.json "$RUNNER_TEMP/packages"
+      - run: bash -n guest/aosp/build.sh
