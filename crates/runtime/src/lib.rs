@@ -2,6 +2,7 @@ use super::*;
 use std::{collections::HashMap,fs,net::TcpListener,path::Path,process::{Command,Stdio,Child},time::{Instant,Duration},thread,sync::{Arc,Mutex,mpsc}};
 #[cfg(windows)] use std::os::windows::process::CommandExt;
 pub mod network;
+pub mod bootstrap;
 mod custom;
 #[path="../../packages/src/lib.rs"] mod packages;
 
@@ -26,9 +27,10 @@ fn output(cmd:&mut Command,secs:u64)->Result<String>{
 }
 const EMU:&str=if cfg!(windows){"emulator/emulator.exe"}else{"emulator/emulator"};
 const ADB:&str=if cfg!(windows){"platform-tools/adb.exe"}else{"platform-tools/adb"};
-fn sdk()->Option<PathBuf>{
+fn sdk(home:&Path)->Option<PathBuf>{
     let mut roots=Vec::new();
     if let Ok(p)=std::env::current_exe(){roots.push(p.parent()?.join("runtime"));}
+    roots.push(home.with_file_name("android-33"));
     for key in ["ANDROLATOR_RUNTIME","ANDROID_HOME","ANDROID_SDK_ROOT","LOCALAPPDATA"]{
         if let Some(v)=std::env::var_os(key){
             let mut p=PathBuf::from(v);
@@ -52,7 +54,7 @@ impl Manager{
         m
     }
     pub fn refresh(&mut self){
-        self.root=sdk();
+        self.root=sdk(&self.home);
         self.devices.clear();
         self.managed=false;
         if let Some(root)=&self.root{

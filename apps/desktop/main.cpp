@@ -11,6 +11,7 @@
 #include <QQuickStyle>
 #include <QVariant>
 #include <QUrl>
+#include <QStorageInfo>
 #include "src/input/controls.hpp"
 #include <QLockFile>
 #include <memory>
@@ -57,13 +58,15 @@ public:
         connect(&timer,&QTimer::timeout,this,&Bridge::sample);
         sample();
         timer.start(1500);
-        connect(&worker,&QProcess::started,this,[this]{send({{"op","list"}});});
+        connect(&worker,&QProcess::started,this,[this]{send({{"op","list"},{"catalog",true}});});
         connect(&worker,&QProcess::errorOccurred,this,[this]{emit problem("Profile service unavailable. Check androlatord.exe.");});
         connect(&worker,&QProcess::finished,this,[this]{emit problem("Profile service stopped. Restart Androlator.");});
         connect(&worker,&QProcess::readyReadStandardOutput,this,[this]{
             while(worker.canReadLine()) {
                 pending=false;
                 auto data=QJsonDocument::fromJson(worker.readLine()).toVariant().toMap();
+                if(data.contains("catalog")){emit catalog(data["catalog"].toMap());}
+                if(data.contains("progress")){emit step(data["progress"].toString());pending=true;continue;}
                 if(data.contains("update")){emit releaseInfo(data);continue;}
                 if(!data.contains("profiles")) {
                     emit problem(data.value("error","Invalid profile response").toString());
@@ -89,6 +92,9 @@ public:
         polling.start(2000);
     }
     Q_INVOKABLE bool hypervisor() const {return controls::accelerated();}
+    Q_INVOKABLE double freeSpace() const {
+        return QStorageInfo(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).bytesAvailable();
+    }
     Q_INVOKABLE void install(int uid,const QUrl &url){
         if(url.isLocalFile())send({{"op","install"},{"id",uid},{"file",url.toLocalFile()}});
     }
@@ -99,6 +105,8 @@ public:
         worker.write(QJsonDocument::fromVariant(req).toJson(QJsonDocument::Compact)+'\n');
     }
 signals:
+    void catalog(QVariantMap info);
+    void step(QString text);
     void releaseInfo(QVariantMap result);
     void stats(int cpu,double used,double total);
     void profiles(QVariantMap data);

@@ -1,7 +1,9 @@
-Androlator 0.2 - Windows x64 draft
+Androlator 0.3 - Windows x64 development preview
 
-Includes the desktop manager and Android device supervisor.
-Supply an existing SDK virtual device, or use Android SDK with the Android 13
-default x86_64 system image for isolated managed devices.
-The setup does not bundle an Android image or Google applications.
-Removal leaves your profiles and device storage on disk.
+Open Androlator after installation. Review Google's SDK terms in Runtime setup.
+If you agree, select Download and install to fetch the Android 13 development
+runtime directly from Google. Internet is required for initial setup.
+A separate Android Studio or Java installation is not required.
+
+This web installer does not include a custom engine or system image.
+Existing profiles, runtime files and guest storage are retained on uninstall.

@@ -13,6 +13,13 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify upstream packages and pin SHA-256
+        run: |
+          New-Item -ItemType Directory -Force build
+          python engine/build/catalog.py build/runtime-catalog.json "$env:RUNNER_TEMP/packages"
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
@@ -23,6 +30,18 @@ jobs:
       - run: cmake --build build --config Release --parallel
       - name: Test profile persistence and validation
         run: node tests/contract/sessions.mjs build/Release/androlatord.exe
+      - name: Test private runtime outside the system SDK
+        run: |
+          $dir = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/first-run"
+          Remove-Item Env:ANDROID_HOME,Env:ANDROID_SDK_ROOT -ErrorAction SilentlyContinue
+          & build/Release/androlatord.exe "$dir/test.db" "$env:RUNNER_TEMP/packages"
+          if ($LASTEXITCODE) {throw 'Provisioning failed'}
+          & "$dir/android-33/platform-tools/adb.exe" version
+          if ($LASTEXITCODE) {throw 'ADB missing'}
+          & "$dir/android-33/emulator/emulator.exe" -version
+          if ($LASTEXITCODE) {throw 'Emulator missing'}
+          $reply = '{"op":"list","v":1}' | & build/Release/androlatord.exe "$dir/test.db"
+          if (!(($reply | ConvertFrom-Json).managed)) {throw 'Private image not detected'}
       - name: Package and test startup
         shell: pwsh
         run: |

@@ -97,6 +97,7 @@ fn dispatch(db:&Connection,m:&mut runtime::Manager,q:&Value)->Result<Value>{
     for row in rows{m.decorate(row);}
     data["devices"]=json!(m.devices);
     data["managed"]=json!(m.managed);
+    if q["catalog"]==true && !m.managed {data["catalog"]=runtime::bootstrap::info();}
     data["op"]=q["op"].clone();
     Ok(data)
 }
@@ -104,12 +105,24 @@ fn main() -> Result<()> {
     let path = PathBuf::from(std::env::args_os().nth(1).ok_or("Database path required")?);
     let smoke=path==std::path::Path::new(":memory:");
     let path=if smoke || path.is_absolute(){path}else{std::env::current_dir()?.join(path)};
+    let private=path.with_file_name("android-33");
+    if let Some(cache)=std::env::args_os().nth(2) {
+        if std::env::var("GITHUB_ACTIONS").as_deref()!=Ok("true"){return Err("CI verification only".into())}
+        let details=runtime::bootstrap::info();
+        runtime::bootstrap::setup(&private,details["revision"].as_str().ok_or("Missing catalog")?,Some(std::path::Path::new(&cache)))?;
+        return Ok(())
+    }
     let mut manager=runtime::Manager::new(path.with_file_name("instances"),smoke);
     let db = Connection::open(&path)?;
     init(&db)?;
     for line in io::stdin().lock().lines() {
         let data = line?;
         let result: Result<Value> = match serde_json::from_str::<Value>(&data) {
+            Ok(q) if q["op"]=="provision" && q["v"]==1 && !smoke=>{
+                if manager.busy() || manager.managed{Err("Stop running phones or use the existing runtime".into())}
+                else{runtime::bootstrap::setup(&private,q["accepted"].as_str().unwrap_or(""),None)
+                    .and_then(|_|dispatch(&db,&mut manager,&json!({"v":1,"op":"refresh"})))}
+            }
             Ok(q) if q["op"]=="update" && q["v"]==1 && !smoke => {
                 if manager.busy(){Err("Stop devices before checking for updates".into())}
                 else{updater::check(&path.with_file_name("updates"),q["install"]==true)}

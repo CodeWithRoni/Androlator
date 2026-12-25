@@ -20,10 +20,14 @@ ApplicationWindow {
     property bool canUpdate:false
     property bool checking:false
     property bool managed: false
+    property var catalogData: ({})
+    property bool downloading: false
+    property string downloadStatus: ""
     property int targetId: 0
     property var live: records.filter(r=>r.active)
     property bool whpx: host.hypervisor()
     onClosing: function(close) {
+        if(downloading){close.accepted=false;return}
         if (live.length) {
             close.accepted=false
             exitWarning.open()
@@ -50,7 +54,16 @@ ApplicationWindow {
     readonly property color ink: "#101c35"
     Connections {
         target: host
+        function onCatalog(info) {
+            win.catalogData=info
+            if(info.revision) setup.open()
+        }
+        function onStep(text) { win.downloadStatus=text }
         function onProfiles(data) {
+            if(data.op==="refresh" && win.downloading){
+                win.downloading=false
+                win.downloadStatus=data.managed ? "Ready. Close this window and choose New instance." : "Runtime incomplete."
+            }
             if(JSON.stringify(win.records)!==JSON.stringify(data.profiles)) win.records=data.profiles
             if(JSON.stringify(win.devices)!==JSON.stringify(data.devices)) win.devices=data.devices
             win.managed=data.managed
@@ -70,6 +83,7 @@ ApplicationWindow {
             win.canUpdate=!!result.canInstall
         }
         function onProblem(message) {
+            if(win.downloading){win.downloading=false;win.downloadStatus=message;return}
             win.checking=false
             if (create.opened) issue.text = message
             else win.note = message
@@ -202,7 +216,7 @@ ApplicationWindow {
                 }
             }
             ActionButton { text: "Runtime setup"; onClicked: setup.open() }
-            Label { text: "v0.2.0   /   Preview"; color: "#92a7cb"; Layout.topMargin: 14 }
+            Label { text: "v0.3.0   /   Draft"; color: "#92a7cb"; Layout.topMargin: 14 }
         }
     }
     ColumnLayout {
@@ -445,43 +459,68 @@ ApplicationWindow {
     }
     Dialog {
         id: setup
-        title: "Android runtime"
-        width: 580
+        title: "Set up Android 13"
+        width: 610
         modal: true
         anchors.centerIn: parent
-        standardButtons: Dialog.Close
+        closePolicy: win.downloading ? Popup.NoAutoClose : Popup.CloseOnEscape
+        standardButtons: win.downloading ? Dialog.NoButton : Dialog.Close
+        property bool offered: !win.managed && !!win.catalogData.revision
+        onOpened: consent.checked=false
         ColumnLayout {
             width: parent.width
-            spacing: 14
+            spacing:12
             Label {
                 text: win.whpx ? "Windows hypervisor detected" : "Check BIOS virtualization and Windows Hypervisor Platform"
                 color: win.whpx ? "#04775a" : "#8a461d"
                 font.bold:true
             }
             Label {
-                text: win.managed ? "Android 13 image found" : "Managed Android 13 image not found"
-                color: win.managed ? "#04775a" : "#8a461d"
-            }
-            Label {
                 Layout.fillWidth:true
                 wrapMode:Text.Wrap
-                text:"You can link an existing AVD or create a private device using Android 13. For the SDK route, use the official command-line tools and Java 17. Install the following packages in the SDK selected by ANDROID_HOME. Review the license prompts before accepting."
+                text:setup.offered ? "Download the Android Emulator, platform tools and x86_64 development image directly from Google. No Android Studio or Java setup needed. Download: "+(win.catalogData.bytes/1e9).toFixed(2)+" GB. Allow "+Math.ceil(win.catalogData.disk/1e9)+" GB of free storage." : win.managed ? "Android 13 is ready. Choose New instance, then Managed Android 13." : "Connect a development SDK or an assembled runtime and rescan."
             }
-            TextArea {
+            ScrollView {
+                visible:setup.offered
                 Layout.fillWidth:true
-                readOnly:true
-                selectByMouse:true
-                wrapMode:TextEdit.Wrap
-                text:'sdkmanager "platform-tools" "emulator" "system-images;android-33;default;x86_64"'
+                Layout.preferredHeight:180
+                contentWidth:availableWidth
+                TextArea {
+                    readOnly:true
+                    selectByMouse:true
+                    wrapMode:TextEdit.Wrap
+                    textFormat:TextEdit.PlainText
+                    text:win.catalogData.terms || ""
+                }
+            }
+            CheckBox {
+                id:consent
+                visible:setup.offered
+                enabled:!win.downloading
+                text:"I accept the displayed terms for Android development."
             }
             Label {
+                visible:win.downloadStatus!==""
+                text:win.downloadStatus
                 Layout.fillWidth:true
                 wrapMode:Text.Wrap
-                text:"Alternatively set ANDROLATOR_RUNTIME to your assembled runtime folder. Restart after environment changes. Renderer: auto is recommended. Host uses your GPU, swiftshader supports software rendering, and swangle requests the ANGLE backend on supported builds."
+                color:win.managed ? "#087958" : "#174caa"
             }
             RowLayout {
                 ActionButton { text:"Official tools"; onClicked:Qt.openUrlExternally("https://developer.android.com/studio#command-tools") }
-                ActionButton { text:"Rescan"; primary:true; onClicked:host.send({op:"refresh"}) }
+                ActionButton { text:"Rescan"; enabled:!win.downloading; onClicked:host.send({op:"refresh"}) }
+                ActionButton {
+                    text:win.downloading ? "Installing…" : "Download and install"
+                    visible:setup.offered
+                    primary:true
+                    enabled:consent.checked && !win.downloading && !win.live.length
+                    onClicked:{
+                        if(host.freeSpace()<win.catalogData.disk){win.downloadStatus="Insufficient free space.";return}
+                        win.downloading=true
+                        win.downloadStatus="Starting download…"
+                        host.send({op:"provision",accepted:win.catalogData.revision})
+                    }
+                }
             }
         }
     }
