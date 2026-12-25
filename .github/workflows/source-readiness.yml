@@ -29,5 +29,8 @@ jobs:
           $url = 'https://android.googlesource.com/platform/hardware/generic/goldfish/+/refs/heads/emu-dev/development/windows/setup_dev_machine.ps1?format=TEXT'
           $encoded = (Invoke-RestMethod -Uri $url -TimeoutSec 30)
           $doc = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded))
-          $doc -split "`n" | Select-String 'repo init|repo sync|googlesource|manifest|[0-9]GB|emu-dev|git clone|storage|disk space|gclient'
+          ($doc -split "`n") | Select-String 'repo init|repo sync|googlesource|manifest|[0-9]GB|emu-dev|git clone|storage|disk space|gclient' | ForEach-Object { Write-Host $_.Line }
+          $manifest='https://android.googlesource.com/platform/manifest/+/refs/heads/emu-dev/default.xml?format=TEXT'
+          $xml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((Invoke-RestMethod -Uri $manifest)))
+          ($xml -split "`n") | Select-String 'remote |default |<include |external/qemu|goldfish|windows|<linkfile' | Select-Object -First 35 | ForEach-Object { Write-Host $_.Line }
           "Preflight only. Android source builds are separate from SDK runtime tests." >> $env:GITHUB_STEP_SUMMARY
