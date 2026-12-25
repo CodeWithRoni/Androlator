@@ -14,6 +14,7 @@ HOST = "https://android.googlesource.com/"
 URI = HOST+"platform/manifest/+/refs/heads/emu-dev/default.xml?format=TEXT"
 root = Path(sys.argv[1]).resolve()
 root.mkdir(parents=True,exist_ok=False)
+root = root.resolve(strict=True)
 doc = ElementTree.fromstring(base64.b64decode(urllib.request.urlopen(URI,timeout=60).read()))
 if doc.findall("include"):
     raise ValueError('Review manifest includes before building')
@@ -29,14 +30,14 @@ for p in doc.findall('project'):
 def checked(base, name):
     path=(base/name).resolve()
     if not path.is_relative_to(root):
-        raise ValueError(name)
+        raise ValueError(f"Manifest path {name!r} resolved to {path}, outside {root}")
     return path
 
 def checkout(p):
     if shutil.disk_usage(root).free < 10*1024**3:
         raise OSError('Insufficient free space for more checkouts')
     remote=p.get('name')
-    output=checked(root,p.get('path',remote))
+    output=locations[p]
     ref=p.get('revision',doc.find('default').get('revision'))
     output.mkdir(parents=True,exist_ok=True)
     def git(*args):
@@ -53,6 +54,9 @@ def checkout(p):
     git('checkout','-q','--detach','FETCH_HEAD')
     return (remote,git('rev-parse','HEAD'))
 
+locations={p:checked(root,p.get('path',p.get('name'))) for p in projects}
+for directory in locations.values():
+    directory.mkdir(parents=True,exist_ok=True)
 with ThreadPoolExecutor(max_workers=4) as pool:
     revisions=dict(pool.map(checkout,projects))
 for p in projects:
