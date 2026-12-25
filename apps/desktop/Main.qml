@@ -478,7 +478,7 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth:true
                 wrapMode:Text.Wrap
-                text:setup.offered ? "Download the Android Emulator, platform tools and x86_64 development image directly from Google. No Android Studio or Java setup needed. Download: "+(win.catalogData.bytes/1e9).toFixed(2)+" GB. Allow "+Math.ceil(win.catalogData.disk/1e9)+" GB of free storage." : win.managed ? "Android 13 is ready. Choose New instance, then Managed Android 13." : "Connect a development SDK or an assembled runtime and rescan."
+                text:setup.offered ? (win.catalogData.embedded ? "The source-built Windows engine is included. Download Android 13 and platform tools from Google for development. " : "Download Android Emulator, platform tools and the Android 13 development image from Google. ")+"No Android Studio or Java setup needed. Download: "+(win.catalogData.bytes/1e9).toFixed(2)+" GB. Allow "+Math.ceil(win.catalogData.disk/1e9)+" GB of free storage." : win.managed ? "Android 13 is ready. Choose New instance, then Managed Android 13." : "Connect a development SDK or an assembled runtime and rescan."
             }
             ScrollView {
                 visible:setup.offered

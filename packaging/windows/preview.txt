@@ -5,5 +5,5 @@ If you agree, select Download and install to fetch the Android 13 development
 runtime directly from Google. Internet is required for initial setup.
 A separate Android Studio or Java installation is not required.
 
-This web installer does not include a custom engine or system image.
+Runtime setup lists the included and downloadable components before installation.
 Existing profiles, runtime files and guest storage are retained on uninstall.

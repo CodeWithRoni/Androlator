@@ -17,7 +17,8 @@ fn catalog()->Result<Value>{
         return Err("Invalid catalog".into())
     }
     for (p,id) in packages.iter().zip(IDS){
-        if p["id"]!=id || !p["url"].as_str().unwrap_or("").starts_with(HOST)
+        let local=id=="emulator" && p["url"]=="bundled:engine.zip";
+        if p["id"]!=id || (!local && !p["url"].as_str().unwrap_or("").starts_with(HOST))
             || p["size"].as_u64().unwrap_or_default()==0 || p["expanded"].as_u64().unwrap_or_default()==0{
             return Err("Invalid package entry".into())
         }
@@ -29,9 +30,9 @@ pub fn info()->Value{
         Err(_)=>json!({}),
         Ok(c)=>{
             let packages=c["packages"].as_array().unwrap();
-            let download:u64=packages.iter().map(|p|p["size"].as_u64().unwrap()).sum();
+            let download:u64=packages.iter().filter(|p|p["url"]!="bundled:engine.zip").map(|p|p["size"].as_u64().unwrap()).sum();
             let disk:u64=packages.iter().map(|p|p["expanded"].as_u64().unwrap()).sum();
-            json!({"terms":c["terms"],"bytes":download,"disk":download+disk+6*1024*1024*1024u64,
+            json!({"embedded":packages[0]["url"]=="bundled:engine.zip","terms":c["terms"],"bytes":download,"disk":download+disk+6*1024*1024*1024u64,
                 "revision":format!("{:x}",Sha256::digest(INDEX.as_bytes()))})
         }
     }
@@ -82,7 +83,9 @@ pub fn setup(dest:&Path,revision:&str,cache:Option<&Path>)->Result<()>{
     for (i,p) in c["packages"].as_array().unwrap().iter().enumerate(){
         let url=p["url"].as_str().unwrap();
         let folder=IDS[i].split(';').next_back().unwrap();
-        let archive=if let Some(source)=cache{
+        let archive=if url=="bundled:engine.zip"{
+            std::env::current_exe()?.with_file_name("engine.zip")
+        }else if let Some(source)=cache{
             source.join(url.rsplit('/').next().unwrap())
         }else{
             let archive=staging.path().join(format!("{i}.zip"));

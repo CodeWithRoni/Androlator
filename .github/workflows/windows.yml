@@ -1,12 +1,18 @@
 name: Build Windows Installer (EXE)
 on:
   workflow_dispatch:
+    inputs:
+      source_run:
+        description: 'Successful Windows engine run number (run ID) or leave empty for the default'
+        type: string
+        required: false
   push:
     branches: [main, 'draft/androlator-runtime']
     paths-ignore: ['guest/**','docs/**','tests/hardware/**','.github/workflows/android.yml','.github/workflows/source-readiness.yml','.github/workflows/engine.yml','engine/build/sync.py','engine/build/windows.ps1']
   pull_request:
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     runs-on: windows-2022
@@ -16,6 +22,119 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python engine/build/test_catalog.py
+      - name: Select validated engine build
+        id: source
+        env:
+          REQUESTED: ${{ inputs.source_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run=$env:REQUESTED
+          if (!$run -and (Test-Path engine/build/verified-run.txt)) {
+            $run=(Get-Content engine/build/verified-run.txt -Raw).Trim()
+          }
+          if (!$run) { exit 0 }
+          if ($run -notmatch '^[0-9]+ and pin SHA-256
+        run: |
+          New-Item -ItemType Directory -Force build
+          if ('${{ steps.source.outputs.id }}') {
+            $env:ANDROLATOR_ENGINE=(Resolve-Path build/source/engine.zip).Path
+            $origin=Get-Content build/source/engine.json -Raw | ConvertFrom-Json
+            if ((Get-FileHash $env:ANDROLATOR_ENGINE).Hash -ne $origin.Hash) {throw 'Source artifact integrity failure'}
+          }
+          python engine/build/catalog.py build/runtime-catalog.json "$env:RUNNER_TEMP/packages"
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+      - run: node --test tests/dashboard.cjs
+      - run: cargo test --workspace
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - name: Test profile persistence and validation
+        run: node tests/contract/sessions.mjs build/Release/androlatord.exe
+      - name: Test private runtime outside the system SDK
+        run: |
+          if (Test-Path build/engine.zip) { Copy-Item build/engine.zip build/Release/ }
+          $dir = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/first-run"
+          Remove-Item Env:ANDROID_HOME,Env:ANDROID_SDK_ROOT -ErrorAction SilentlyContinue
+          & build/Release/androlatord.exe "$dir/test.db" "$env:RUNNER_TEMP/packages"
+          if ($LASTEXITCODE) {throw 'Provisioning failed'}
+          & "$dir/android-33/platform-tools/adb.exe" version
+          if ($LASTEXITCODE) {throw 'ADB missing'}
+          & "$dir/android-33/emulator/emulator.exe" -version
+          if ($LASTEXITCODE) {throw 'Emulator missing'}
+          $reply = '{"op":"list","v":1}' | & build/Release/androlatord.exe "$dir/test.db"
+          if (!(($reply | ConvertFrom-Json).managed)) {throw 'Private image not detected'}
+      - name: Package and test startup
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist
+          Copy-Item build/Release/*.exe dist/
+          if (Test-Path build/engine.zip) { Copy-Item build/engine.zip dist/ }
+          windeployqt --release --qmldir apps/desktop dist/Androlator.exe
+          if ($LASTEXITCODE -ne 0) { throw "Qt deployment failed" }
+          $env:QT_QUICK_BACKEND = "software"
+          $proc = Start-Process -FilePath "$PWD/dist/Androlator.exe" -ArgumentList "--smoke" -Wait -PassThru -WindowStyle Hidden
+          if ($proc.ExitCode -ne 0) { throw "Smoke test failed" }
+      - name: Compile and smoke-test Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          }
+          & $iscc packaging/windows/setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
+          $dest = Join-Path $env:RUNNER_TEMP "AndrolatorTest"
+          $setup = Start-Process -FilePath "$PWD/installer/Androlator-Setup-x64.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=""$dest""" -WindowStyle Hidden -Wait -PassThru
+          if ((Test-Path build/engine.zip) -and (Get-FileHash "$dest/engine.zip").Hash -ne (Get-FileHash build/engine.zip).Hash) {throw 'Installed engine hash mismatch'}
+          if ($setup.ExitCode -ne 0) { throw "Test installation failed" }
+          $env:QT_QUICK_BACKEND = "software"
+          $app = Start-Process -FilePath "$dest/Androlator.exe" -WorkingDirectory $dest -ArgumentList "--smoke" -WindowStyle Hidden -Wait -PassThru
+          if ($app.ExitCode -ne 0) { throw "Installed application failed ($($app.ExitCode))" }
+      - name: Validate offline installer layout with test data only
+        shell: pwsh
+        run: |
+          $fixture = "$env:RUNNER_TEMP/fixture"
+          foreach ($dir in 'engine','tools','guest') { New-Item -ItemType Directory -Path "$fixture/$dir" -Force }
+          foreach ($file in 'engine/emulator.exe','tools/adb.exe','guest/kernel-ranchu','guest/ramdisk.img','guest/system.img','guest/userdata.img') {
+            Set-Content -LiteralPath "$fixture/$file" -Value 'layout test only'
+          }
+          $runtime = "$fixture/assembled"
+          ./engine/build/assemble.ps1 -EmulatorDir "$fixture/engine" -ImageDir "$fixture/guest" -PlatformTools "$fixture/tools" -Destination $runtime
+          ./packaging/windows/offline.ps1 -Runtime $runtime -CheckOnly
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc "/O$fixture" '/DOffline=1' "/DRuntimeRoot=$runtime" packaging/windows/setup.iss
+          if ($LASTEXITCODE) {throw 'Offline layout compilation failed'}
+          $location = "$fixture/installation"
+          $result = Start-Process -FilePath "$fixture/Androlator-Offline-x64.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=""$location""" -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) {throw 'Offline layout installation failed'}
+          ./packaging/windows/offline.ps1 -Runtime "$location/runtime" -CheckOnly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Androlator-Setup-x64-${{ github.run_number }}
+          path: installer/Androlator-Setup-x64.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Androlator-Windows-x64-preview
+          path: dist/
+          if-no-files-found: error
+) {throw 'Invalid engine run ID'}
+          $source=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run" | ConvertFrom-Json
+          if ($source.conclusion -ne 'success' -or $source.path -ne '.github/workflows/engine.yml' -or $source.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or $source.head_branch -notin @('draft/androlator-runtime','main') -or $source.event -notin @('push','workflow_dispatch')) {
+            throw 'Only successful engine builds from this repository are allowed'
+          }
+          echo "id=$run" >> $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        if: steps.source.outputs.id != ''
+        with:
+          name: windows-engine-source-build
+          path: build/source
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.id }}
       - name: Verify upstream packages and pin SHA-256
         run: |
           New-Item -ItemType Directory -Force build

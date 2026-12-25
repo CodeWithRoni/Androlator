@@ -8,7 +8,8 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZipFile, ZIP_DEFLATED
+import shutil
 
 BASE = 'https://dl.google.com/android/repository/'
 IMAGE = 'system-images;android-33;default;x86_64'
@@ -58,6 +59,31 @@ def read_index(path, key):
     return name, archive.findtext('checksum').strip().lower(), int(archive.findtext('size')), terms.strip(), rev
 
 
+def engine_package(engine, target):
+    # Keep the whole distribution, including notices and supporting DLLs.
+    with ZipFile(engine) as src, ZipFile(target, 'w', ZIP_DEFLATED, allowZip64=True) as out:
+        names = [n for n in src.namelist() if not n.endswith('/')]
+        candidates = {"emulator.exe","goldfish.exe","goldfish","emulator"}
+        entry = min((n for n in names if n.rsplit('/',1)[-1] in candidates),
+                    key=lambda n: (n.count('/'),not n.endswith('emulator.exe')))
+        prefix = entry[:-len(entry.split('/')[-1])]
+        for name in names:
+            if ':' in name or '..' in name.split('/') or chr(92) in name:
+                raise ValueError(name)
+            rel = name[len(prefix):] if name.startswith(prefix) else 'provenance/'+name
+            with src.open(name) as r, out.open('emulator/'+rel,'w',force_zip64=True) as w:
+                shutil.copyfileobj(r,w)
+        if not entry.endswith('emulator.exe'):
+            out.writestr('emulator/emulator.exe',src.read(entry))
+        out.write(engine.parent/'revisions.json','emulator/androlator-revisions.json')
+    with ZipFile(target) as z:
+        expanded=sum(i.file_size for i in z.infolist())
+    with target.open('rb') as f:
+        digest=hashlib.file_digest(f,'sha256').hexdigest()
+    return dict(id='emulator',url='bundled:engine.zip',size=target.stat().st_size,
+                expanded=expanded,sha256=digest,revision='emu-dev')
+
+
 def catalog(dest, cache):
     cache.mkdir(parents=True, exist_ok=True)
     packages, terms = [], []
@@ -65,6 +91,9 @@ def catalog(dest, cache):
         xml = cache / Path(index).name
         fetch(BASE + index, xml)
         for key in keys:
+            if key == 'emulator' and os.environ.get('ANDROLATOR_ENGINE'):
+                packages.append(engine_package(Path(os.environ['ANDROLATOR_ENGINE']),dest.parent/'engine.zip'))
+                continue
             name, expected, size, license_text, revision = read_index(xml, key)
             url = BASE + index.rpartition('/')[0] + ('/' if '/' in index else '') + name
             package = cache / name

@@ -2,6 +2,8 @@
 
 ## Web setup for Android development
 
+When engine/build/verified-run.txt is present, the Windows job requires a successful same-repository engine build. It downloads only that build artifact, checks its original SHA-256, normalizes the launcher name and pins the packaged engine digest in the app. The revision inventory stays in the engine directory. Only Google platform tools and the API 33 system image are fetched by the user in this variant. GitHub run artifacts expire. Replace the pinned run ID after a fresh engine build or select a valid source_run when dispatching the workflow. A missing pinned artifact fails the job instead of silently replacing the engine. For the separate SDK-only developer variant, omit the pin and source_run.
+
 The CI catalog job reads official Google repository metadata, selects stable Windows x64 packages and checks archive lengths, checksums and paths. It pins a SHA-256 for each ZIP in the Rust binary. No vendor ZIP is uploaded as an artifact. Setup prompts for the package terms before the first download. A saved copy of the package manifest is stored in the private runtime directory. There is no PATH change or system-level SDK setup.
 
 The supervisor uses a temporary directory next to profiles.db, verifies downloads, rejects traversal and links, and promotes a complete runtime to android-33 by rename. Existing data is never overlaid. Check host disk space before setup. A later upstream URL change may require rebuilding the catalog. Remove stale unused staging directories only while all devices and the desktop app are closed.
