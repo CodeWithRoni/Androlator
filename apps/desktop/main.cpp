@@ -11,15 +11,16 @@
 #include <QQuickStyle>
 #include <QVariant>
 #include <QUrl>
-#include <windows.h>
+#include "src/input/controls.hpp"
+#include <QLockFile>
+#include <memory>
 
 class Bridge final : public QObject {
     Q_OBJECT
-    QProcess worker, probe;
-    QTimer timer;
-    QString emulator;
-    QStringList devices;
-    bool testing = false;
+    QProcess worker;
+    QTimer timer, polling, pad;
+    std::unique_ptr<QLockFile> guard;
+    bool pending=false;
     bool received = false;
 
     static quint64 ticks(FILETIME t) {
@@ -45,7 +46,14 @@ public:
         if(worker.state()!=QProcess::NotRunning && !worker.waitForFinished(1500)) worker.kill();
     }
     void start(bool smoke) {
-        testing=smoke;
+        connect(&pad,&QTimer::timeout,this,[this]{
+            int key=controls::nextKey();
+            if(key && QGuiApplication::applicationState()==Qt::ApplicationActive) emit button(key);
+        });
+        if(!smoke) pad.start(60);
+        connect(&polling,&QTimer::timeout,this,[this]{
+            if(!pending && worker.state()==QProcess::Running) send({{"op","list"}});
+        });
         connect(&timer,&QTimer::timeout,this,&Bridge::sample);
         sample();
         timer.start(1500);
@@ -54,57 +62,46 @@ public:
         connect(&worker,&QProcess::finished,this,[this]{emit problem("Profile service stopped. Restart Androlator.");});
         connect(&worker,&QProcess::readyReadStandardOutput,this,[this]{
             while(worker.canReadLine()) {
+                pending=false;
                 auto data=QJsonDocument::fromJson(worker.readLine()).toVariant().toMap();
                 if(!data.contains("profiles")) {
                     emit problem(data.value("error","Invalid profile response").toString());
                     continue;
                 }
-                emit profiles(data["profiles"].toList());
+                emit profiles(data);
                 received=true;
             }
         });
         auto dir=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         if(!smoke && !QDir().mkpath(dir)) { emit problem("Cannot create profile storage"); return; }
+        if(!smoke){
+            guard=std::make_unique<QLockFile>(dir+"/desktop.lock");
+            guard->setStaleLockTime(0);
+            if(!guard->tryLock()){emit problem("Another Androlator window is open.");return;}
+        }
         worker.start(QCoreApplication::applicationDirPath()+"/androlatord.exe",
                      QStringList{smoke?QStringLiteral(":memory:"):dir+"/profiles.db"});
         if(smoke) {
             QTimer::singleShot(3500,this,[this]{QCoreApplication::exit(received?0:3);});
             return;
         }
-        for(auto root: {qEnvironmentVariable("ANDROID_HOME"),qEnvironmentVariable("ANDROID_SDK_ROOT"),
-                        qEnvironmentVariable("LOCALAPPDATA")+"/Android/Sdk"}) {
-            if(root.isEmpty() || !QDir::isAbsolutePath(root)) continue;
-            auto exe=QDir(root).filePath("emulator/emulator.exe");
-            if(QFileInfo(exe).isFile()) {emulator=exe; break;}
-        }
-        if(emulator.isEmpty()) {emit inventory(QStringList{});return;}
-        connect(&probe,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
-            if(!code && status==QProcess::NormalExit) {
-                const QRegularExpression valid("^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,127}$");
-                for(auto line:QString::fromUtf8(probe.readAllStandardOutput()).split('\n'))
-                    if(valid.match(line.trimmed()).hasMatch()) devices.append(line.trimmed());
-            }
-            emit inventory(devices);
-        });
-        connect(&probe,&QProcess::errorOccurred,this,[this]{emit inventory({});});
-        probe.start(emulator,QStringList{"-list-avds"});
-        QTimer::singleShot(12000,this,[this]{if(probe.state()!=QProcess::NotRunning) probe.kill();});
+        polling.start(2000);
+    }
+    Q_INVOKABLE bool hypervisor() const {return controls::accelerated();}
+    Q_INVOKABLE void install(int uid,const QUrl &url){
+        if(url.isLocalFile())send({{"op","install"},{"id",uid},{"file",url.toLocalFile()}});
     }
     Q_INVOKABLE void send(QVariantMap req) {
         if(worker.state()!=QProcess::Running) {emit problem("Profile service offline");return;}
+        pending=true;
         req["v"]=1;
         worker.write(QJsonDocument::fromVariant(req).toJson(QJsonDocument::Compact)+'\n');
     }
-    Q_INVOKABLE bool launch(QString avd,int cores,int ram) {
-        if(testing || !devices.contains(avd) || cores<1 || cores>8 || ram<1 || ram>16) return false;
-        return QProcess::startDetached(emulator,QStringList{"-avd",avd,"-cores",QString::number(cores),
-                                       "-memory",QString::number(ram*1024)});
-    }
 signals:
     void stats(int cpu,double used,double total);
-    void profiles(QVariantList rows);
+    void profiles(QVariantMap data);
     void problem(QString message);
-    void inventory(QStringList names);
+    void button(int key);
 };
 
 int main(int argc,char **argv) {

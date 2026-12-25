@@ -1,8 +1,7 @@
-Androlator Desktop Preview - Windows x64
+Androlator 0.2 - Windows x64 draft
 
-This installer includes the dashboard and local profile service.
-Android SDK, emulator binaries and Android system images are not included.
-To launch Android, create an Android Virtual Device using your own SDK
-and select it when creating an Androlator profile.
-
-Uninstalling leaves your local profiles and external Android devices intact.
+Includes the desktop manager and Android device supervisor.
+Supply an existing SDK virtual device, or use Android SDK with the Android 13
+default x86_64 system image for isolated managed devices.
+The setup does not bundle an Android image or Google applications.
+Removal leaves your profiles and device storage on disk.

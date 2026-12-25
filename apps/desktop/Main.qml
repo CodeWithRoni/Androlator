@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs as Native
 import "Logic.js" as Logic
 
 ApplicationWindow {
@@ -16,6 +17,24 @@ ApplicationWindow {
     font.pixelSize: 14
     property var records: []
     property var devices: []
+    property bool managed: false
+    property bool allowExit: false
+    property int targetId: 0
+    property var live: records.filter(r=>r.active)
+    property bool whpx: host.hypervisor()
+    onClosing: function(close) {
+        if (!allowExit && live.length) {
+            close.accepted=false
+            exitWarning.open()
+        }
+    }
+    function editProfile(r) {
+        chosen=r
+        create.open()
+    }
+    function keypress(code) {
+        if(remote.opened && !create.opened) host.send({op:"key",id:targetId,code:code})
+    }
     property string group: ""
     property bool grid: false
     property bool overview: true
@@ -30,17 +49,20 @@ ApplicationWindow {
     readonly property color ink: "#101c35"
     Connections {
         target: host
-        function onProfiles(rows) {
-            win.records = rows
-            win.online = true
-            win.note = ""
-            if (create.opened) {
+        function onProfiles(data) {
+            if(JSON.stringify(win.records)!==JSON.stringify(data.profiles)) win.records=data.profiles
+            if(JSON.stringify(win.devices)!==JSON.stringify(data.devices)) win.devices=data.devices
+            win.managed=data.managed
+            win.online=true
+            if(data.op==="add" || data.op==="edit") {
                 create.close()
                 search.clear()
-                win.group = ""
+                win.group=""
             }
+            if(data.op!=="list") win.note=""
+            if(remote.opened && !win.live.some(r=>r.uid===win.targetId && r.state==="Running")) remote.close()
         }
-        function onInventory(names) { win.devices = names }
+        function onButton(key) { win.keypress(key) }
         function onProblem(message) {
             if (create.opened) issue.text = message
             else win.note = message
@@ -162,9 +184,10 @@ ApplicationWindow {
                 }
             }
             Item { Layout.fillHeight: true }
-            Label { text: "ANDROID SDK"; font.bold: true; color: "#92a7cb" }
-            Label { text: win.devices.length+" devices detected"; color: "white" }
-            Label { text: "v0.1.0   /   Preview"; color: "#92a7cb"; Layout.topMargin: 14 }
+            Label { text: win.whpx ? "WHPX detected" : "Check virtualization"; font.bold: true; color: "#92a7cb" }
+            Label { text: win.devices.length+" AVDs" + (win.managed ? " + Android 13" : ""); color: "white" }
+            ActionButton { text: "Rescan"; onClicked: host.send({op:"refresh"}) }
+            Label { text: "v0.2.0   /   Preview"; color: "#92a7cb"; Layout.topMargin: 14 }
         }
     }
     ColumnLayout {
@@ -188,7 +211,7 @@ ApplicationWindow {
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 20
-                Label { text: "Host performance"; color: "white"; font.bold: true; font.pixelSize: 17 }
+                Label { text: "Host performance    /    "+win.live.length+" active"; color: "white"; font.bold: true; font.pixelSize: 17 }
                 RowLayout {
                     spacing: 42
                     Metric { Layout.fillWidth: true; samples: win.cpu; heading: "CPU    "+(win.cpu.length ? win.cpu[win.cpu.length-1]+"%" : "—") }
@@ -209,7 +232,7 @@ ApplicationWindow {
             }
             ActionButton { text: "List"; primary: !win.grid; onClicked: win.grid=false }
             ActionButton { text: "Grid"; primary: win.grid; onClicked: win.grid=true }
-            ActionButton { text: "+  New instance"; primary: true; enabled: win.online; onClicked: create.open() }
+            ActionButton { text: "+  New instance"; primary: true; enabled: win.online; onClicked: win.editProfile(null) }
         }
         Label {
             visible: text.length>0
@@ -237,7 +260,7 @@ ApplicationWindow {
                 }
                 Label {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: win.records.length ? "Try another group or search term." : "Save a profile or link an existing Android virtual device."
+                    text: win.records.length ? "Try another group or search term." : "Create a managed phone or link an Android virtual device."
                     color: "#566785"
                 }
             }
@@ -248,12 +271,12 @@ ApplicationWindow {
                 clip: true
                 model: win.shown
                 cellWidth: Math.floor(width / (win.grid ? (width>970 ? 3 : 2) : 1))
-                cellHeight: win.grid ? 168 : 86
+                cellHeight: win.grid ? 172 : 112
                 ScrollBar.vertical: ScrollBar {}
                 delegate: Item {
                     id: tile
                     required property var modelData
-                    property bool ready: !!modelData.avd && win.devices.indexOf(modelData.avd)>=0
+                    property bool ready: modelData.available
                     width: view.cellWidth
                     height: view.cellHeight
                     Rectangle {
@@ -267,7 +290,7 @@ ApplicationWindow {
                             anchors.leftMargin: 16
                             anchors.top: parent.top
                             anchors.topMargin: 13
-                            width: parent.width-(win.grid ? 32 : 225)
+                            width: parent.width-(win.grid ? 32 : 308)
                             text: tile.modelData.name
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
@@ -278,26 +301,46 @@ ApplicationWindow {
                         Label {
                             x: 16
                             y: 43
-                            width: parent.width-(win.grid ? 32 : 225)
+                            width: parent.width-(win.grid ? 32 : 308)
                             elide: Text.ElideRight
                             color: "#4d6284"
-                            text: tile.modelData.kind+"  ·  "+tile.modelData.cores+" cores  ·  "+tile.modelData.ram+" GB  ·  "+(tile.modelData.avd || "Profile only")
+                            text: tile.modelData.kind+"  ·  "+tile.modelData.cores+" cores  ·  "+tile.modelData.ram+" GB  ·  "+(tile.modelData.avd==="@managed" ? "Android 13" : tile.modelData.avd || "Profile only")
                         }
                         Row {
                             anchors.right: parent.right
                             anchors.rightMargin: 14
-                            y: win.grid ? 99 : 18
+                            y: win.grid ? 108 : 31
                             spacing: 8
                             ActionButton {
-                                text: "Launch"
-                                enabled: tile.ready
-                                primary: true
+                                text: tile.modelData.active ? "Stop" : "Start"
+                                enabled: tile.modelData.active || tile.ready
+                                primary: !tile.modelData.active
+                                onClicked: host.send({op:tile.modelData.active ? "stop" : "start", id:tile.modelData.uid})
+                            }
+                            ActionButton {
+                                text: tile.modelData.active ? "Controls" : "Edit"
+                                enabled: !tile.modelData.active || tile.modelData.state==="Running"
                                 onClicked: {
-                                    let r=tile.modelData
-                                    win.note=host.launch(r.avd,r.cores,r.ram) ? "Launch requested. Use the Android window to control and close this device." : "Launch failed. Check the SDK and device."
+                                    if(tile.modelData.active) {win.targetId=tile.modelData.uid;remote.open()}
+                                    else win.editProfile(tile.modelData)
                                 }
                             }
-                            ActionButton { text: "Remove"; onClicked: { win.chosen=tile.modelData; confirm.open() } }
+                            ActionButton {
+                                text: tile.modelData.active ? "APK" : "Remove"
+                                enabled: !tile.modelData.active || tile.modelData.state==="Running"
+                                onClicked: {
+                                    if(tile.modelData.active){win.targetId=tile.modelData.uid;apk.open()}
+                                    else {win.chosen=tile.modelData;confirm.open()}
+                                }
+                            }
+                        }
+                        Label {
+                            x:16; y:68
+                            width: parent.width-(win.grid ? 32 : 310)
+                            text: tile.modelData.state + (tile.modelData.detail ? " · "+tile.modelData.detail : "")
+                            color: tile.modelData.active ? "#087958" : "#775226"
+                            elide: Text.ElideRight
+                            font.bold:true
                         }
                     }
                 }
@@ -307,13 +350,21 @@ ApplicationWindow {
     Dialog {
         id: create
         anchors.centerIn: parent
-        title: "New instance"
+        title: win.chosen ? "Edit instance" : "New instance"
         modal: true
         width: 440
         onOpened: {
             issue.text=""
-            profileName.clear()
-            avd.currentIndex=0
+            let r=win.chosen
+            profileName.text=r ? r.name : ""
+            kind.currentIndex=r && r.kind==="Tablet" ? 1 : 0
+            avd.currentIndex=r ? Math.max(0,avd.find(r.avd==="@managed" ? "Managed Android 13" : r.avd)) : (win.managed ? 1 : 0)
+            cores.value=r ? r.cores : 2
+            ram.value=r ? r.ram : 2
+            renderer.currentIndex=r ? renderer.find(r.renderer) : 0
+            network.currentIndex=r ? network.find(r.network) : 0
+            dns.text=r ? r.dns : ""
+            cold.checked=!!r && r.cold
             profileName.forceActiveFocus()
         }
         ColumnLayout {
@@ -322,11 +373,11 @@ ApplicationWindow {
             TextField { id: profileName; Layout.fillWidth: true; placeholderText: "Profile name"; maximumLength: 48 }
             ComboBox { id: kind; Layout.fillWidth: true; model: ["Phone","Tablet"] }
             Label { text: "Android virtual device" }
-            ComboBox { id: avd; Layout.fillWidth: true; model: ["Profile only"].concat(Array.from(win.devices)) }
+            ComboBox { id: avd; Layout.fillWidth: true; model: ["Profile only"].concat(win.managed || (win.chosen && win.chosen.avd==="@managed") ? ["Managed Android 13"] : []).concat(Array.from(win.devices)).concat(win.chosen && win.chosen.avd && win.chosen.avd!=="@managed" && win.devices.indexOf(win.chosen.avd)<0 ? [win.chosen.avd] : []) }
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: avd.currentIndex>0 ? "Uses your existing SDK device and its data." : "This saves settings only. To launch Android, create an AVD in Android Studio and restart Androlator before linking it."
+                text: avd.currentText==="Managed Android 13" ? "Private storage for this device." : avd.currentIndex>0 ? "Uses existing AVD data." : "Profile only. Install an Android runtime to boot."
                 color: "#536582"
             }
             RowLayout {
@@ -335,6 +386,12 @@ ApplicationWindow {
                 Label { text: "RAM (GB)" }
                 SpinBox { id: ram; from: 1; to: 16; value: 2 }
             }
+            RowLayout {
+                ComboBox { id:renderer; model:["auto","host","software","swiftshader"]; Layout.fillWidth:true }
+                ComboBox { id:network; model:["Full","LTE","Edge"]; Layout.fillWidth:true }
+            }
+            TextField { id:dns; Layout.fillWidth:true; placeholderText:"Optional DNS server (IPv4)" }
+            CheckBox { id:cold; text:"Cold boot" }
             Label { id: issue; visible: !!text; color: "#ad3434"; Layout.fillWidth: true; wrapMode: Text.Wrap }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
@@ -343,7 +400,16 @@ ApplicationWindow {
                     text: "Save profile"
                     primary: true
                     enabled: profileName.text.trim().length>0
-                    onClicked: host.send(Logic.config(profileName.text,kind.currentText,avd.currentIndex>0 ? avd.currentText : "",cores.value,ram.value))
+                    onClicked: {
+                        let device=avd.currentText==="Managed Android 13" ? "@managed" : avd.currentIndex>0 ? avd.currentText : ""
+                        let req=Logic.config(profileName.text,kind.currentText,device,cores.value,ram.value)
+                        if(win.chosen){req.id=win.chosen.uid;req.op="edit"}
+                        req.dns=dns.text.trim()
+                        req.renderer=renderer.currentText
+                        req.network=network.currentText
+                        req.cold=cold.checked
+                        host.send(req)
+                    }
                 }
             }
         }
@@ -356,5 +422,47 @@ ApplicationWindow {
         standardButtons: Dialog.Cancel | Dialog.Ok
         Label { text: "Only this profile will be removed. Android files stay on disk." }
         onAccepted: host.send({op:"remove",id:win.chosen.uid})
+    }
+    Native.FileDialog {
+        id: apk
+        title: "Install trusted APK"
+        nameFilters: ["Android packages (*.apk)"]
+        onAccepted: host.install(win.targetId,selectedFile)
+    }
+    Dialog {
+        id: remote
+        anchors.centerIn:parent
+        modal:true
+        title:"Android controls"
+        standardButtons: Dialog.Close
+        Column {
+            spacing:14
+            Label { text:"Arrow keys · Enter · Backspace · XInput controller" }
+            Row {
+                spacing:10
+                ActionButton { text:"Back"; onClicked:win.keypress(4) }
+                ActionButton { text:"Home"; onClicked:win.keypress(3) }
+                ActionButton { text:"Recents"; onClicked:win.keypress(187) }
+                ActionButton { text:"Vol −"; onClicked:win.keypress(25) }
+                ActionButton { text:"Vol +"; onClicked:win.keypress(24) }
+            }
+        }
+    }
+    Repeater {
+        model: ["Up","Down","Left","Right","Return","Backspace"]
+        delegate: Item {
+            id: keyItem
+            required property int index
+            required property string modelData
+            Shortcut { sequence: keyItem.modelData; enabled:remote.opened; onActivated:win.keypress([19,20,21,22,23,4][keyItem.index]) }
+        }
+    }
+    Dialog {
+        id:exitWarning
+        anchors.centerIn:parent
+        title:"Stop active devices first"
+        modal:true
+        standardButtons:Dialog.Ok
+        Label { text:"Stop all devices before closing Androlator." }
     }
 }

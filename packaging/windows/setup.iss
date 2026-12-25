@@ -1,8 +1,8 @@
 [Setup]
 AppId=Androlator.Desktop.x64
 AppName=Androlator
-AppVersion=0.1.0
-AppVerName=Androlator 0.1.0 Preview
+AppVersion=0.2.0
+AppVerName=Androlator 0.2.0 Preview
 DefaultDirName={localappdata}\Programs\Androlator
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
