@@ -17,6 +17,8 @@ ApplicationWindow {
     font.pixelSize: 14
     property var records: []
     property var devices: []
+    property bool canUpdate:false
+    property bool checking:false
     property bool managed: false
     property bool allowExit: false
     property int targetId: 0
@@ -63,7 +65,13 @@ ApplicationWindow {
             if(remote.opened && !win.live.some(r=>r.uid===win.targetId && r.state==="Running")) remote.close()
         }
         function onButton(key) { win.keypress(key) }
+        function onReleaseInfo(result) {
+            win.checking=false
+            win.note=result.update
+            win.canUpdate=!!result.canInstall
+        }
         function onProblem(message) {
+            win.checking=false
             if (create.opened) issue.text = message
             else win.note = message
         }
@@ -186,6 +194,14 @@ ApplicationWindow {
             Item { Layout.fillHeight: true }
             Label { text: win.whpx ? "WHPX detected" : "Check virtualization"; font.bold: true; color: "#92a7cb" }
             Label { text: win.devices.length+" AVDs" + (win.managed ? " + Android 13" : ""); color: "white" }
+            ActionButton {
+                text: win.checking ? "Checking…" : win.canUpdate ? "Run update" : "Check updates"
+                enabled: !win.checking && !win.live.length && win.online
+                onClicked: {
+                    win.checking=true
+                    host.send({op:"update",install:win.canUpdate})
+                }
+            }
             ActionButton { text: "Rescan"; onClicked: host.send({op:"refresh"}) }
             Label { text: "v0.2.0   /   Preview"; color: "#92a7cb"; Layout.topMargin: 14 }
         }

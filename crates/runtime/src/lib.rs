@@ -62,6 +62,7 @@ impl Manager{
             self.devices=lines.lines().map(str::trim).filter(|n|valid_avd(n)).map(str::to_string).collect();
         }
     }
+    pub fn busy(&self)->bool {self.sessions.values().any(|s|!s.thread.is_finished())}
     pub fn active(&self,id:i64)->bool{self.sessions.get(&id).is_some_and(|s|!s.thread.is_finished())}
     pub fn decorate(&self,row:&mut Value){
         let id=row["uid"].as_i64().unwrap();

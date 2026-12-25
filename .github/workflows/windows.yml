@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'draft/androlator-runtime']
+    paths-ignore: ['guest/**','docs/**','tests/hardware/**','.github/workflows/android.yml']
   pull_request:
 permissions:
   contents: read

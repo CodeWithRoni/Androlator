@@ -64,6 +64,7 @@ public:
             while(worker.canReadLine()) {
                 pending=false;
                 auto data=QJsonDocument::fromJson(worker.readLine()).toVariant().toMap();
+                if(data.contains("update")){emit releaseInfo(data);continue;}
                 if(!data.contains("profiles")) {
                     emit problem(data.value("error","Invalid profile response").toString());
                     continue;
@@ -98,6 +99,7 @@ public:
         worker.write(QJsonDocument::fromVariant(req).toJson(QJsonDocument::Compact)+'\n');
     }
 signals:
+    void releaseInfo(QVariantMap result);
     void stats(int cpu,double used,double total);
     void profiles(QVariantMap data);
     void problem(QString message);

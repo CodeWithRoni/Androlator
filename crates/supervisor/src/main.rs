@@ -6,6 +6,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[path="../../runtime/src/lib.rs"] mod runtime;
 #[path="../../protocol/src/lib.rs"] mod protocol;
+#[path="../../updater/src/lib.rs"] mod updater;
 fn init(db:&Connection)->Result<()>{
     db.execute_batch(include_str!("../../storage/migrations/001.sql"))?;
     Ok(())
@@ -103,11 +104,15 @@ fn main() -> Result<()> {
     let path = PathBuf::from(std::env::args_os().nth(1).ok_or("Database path required")?);
     let smoke=path==std::path::Path::new(":memory:");
     let mut manager=runtime::Manager::new(path.with_file_name("instances"),smoke);
-    let db = Connection::open(path)?;
+    let db = Connection::open(&path)?;
     init(&db)?;
     for line in io::stdin().lock().lines() {
         let data = line?;
         let result: Result<Value> = match serde_json::from_str::<Value>(&data) {
+            Ok(q) if q["op"]=="update" && q["v"]==1 && !smoke => {
+                if manager.busy(){Err("Stop devices before checking for updates".into())}
+                else{updater::check(&path.with_file_name("updates"),q["install"]==true)}
+            }
             Ok(q) => dispatch(&db,&mut manager,&q),
             Err(e) => Err(e.into()),
         };
