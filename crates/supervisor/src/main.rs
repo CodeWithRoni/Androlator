@@ -35,7 +35,7 @@ fn request(db:&Connection,q:&Value)->Result<Value>{
 
             if !avd.is_empty() && avd!="@managed" && !valid_avd(avd){return Err("Invalid device name".into())}
             let gpu=q["renderer"].as_str().unwrap_or("auto");
-            if !matches!(gpu,"auto"|"host"|"software"|"swiftshader"){return Err("Invalid renderer".into())}
+            if !matches!(gpu,"auto"|"host"|"software"|"swiftshader"|"swangle"){return Err("Invalid renderer".into())}
             let net=q["network"].as_str().unwrap_or("Full");
             let dns=q["dns"].as_str().unwrap_or("");
             runtime::network::params_for(net,dns)?;

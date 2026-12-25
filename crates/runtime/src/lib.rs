@@ -120,7 +120,7 @@ impl Manager{
 }
 fn launch_args(row:&Value,port:u16,name:&str)->Result<Vec<String>>{
     let gpu=row["renderer"].as_str().unwrap_or("auto");
-    if !valid_avd(name)||!matches!(gpu,"auto"|"host"|"software"|"swiftshader"){return Err("Invalid runtime settings".into());}
+    if !valid_avd(name)||!matches!(gpu,"auto"|"host"|"software"|"swiftshader"|"swangle"){return Err("Invalid runtime settings".into());}
     let mut args=vec!["-avd".to_owned(),name.into(),"-port".into(),port.to_string(),
         "-cores".into(),row["cores"].to_string(),"-memory".into(),(row["ram"].as_i64().ok_or("Missing RAM")?*1024).to_string(),
         "-gpu".into(),gpu.into(),"-accel".into(),"on".into()];

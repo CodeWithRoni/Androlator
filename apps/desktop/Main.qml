@@ -10,7 +10,7 @@ ApplicationWindow {
     width: 1230
     height: 780
     minimumWidth: 960
-    minimumHeight: 640
+    minimumHeight: 690
     title: "Androlator"
     color: "#f5f7fc"
     font.family: "Segoe UI"
@@ -20,12 +20,11 @@ ApplicationWindow {
     property bool canUpdate:false
     property bool checking:false
     property bool managed: false
-    property bool allowExit: false
     property int targetId: 0
     property var live: records.filter(r=>r.active)
     property bool whpx: host.hypervisor()
     onClosing: function(close) {
-        if (!allowExit && live.length) {
+        if (live.length) {
             close.accepted=false
             exitWarning.open()
         }
@@ -146,7 +145,7 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.margins: 16
             spacing: 8
-            Label { text: "◢  Androlator"; color: "white"; font.bold: true; font.pixelSize: 22; Layout.bottomMargin: 30; Layout.topMargin: 12 }
+            Label { text: "◢  Androlator"; color: "white"; font.bold: true; font.pixelSize: 22; Layout.bottomMargin: 15; Layout.topMargin: 12 }
             Repeater {
                 model: ["Dashboard","Instances","Groups","All instances","Phones","Tablets"]
                 delegate: Rectangle {
@@ -157,8 +156,8 @@ ApplicationWindow {
                     property bool selectedItem: index===0 ? win.overview : index===1 ? !win.overview :
                         index>2 && win.group===filter
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 45
-                    Layout.topMargin: index===2 ? 24 : 0
+                    Layout.preferredHeight: 40
+                    Layout.topMargin: index===2 ? 8 : 0
                     radius: 8
                     color: selectedItem ? (index<2 ? win.blue : "#1d3151") : pointer.containsMouse && index!==2 ? "#162849" : "transparent"
                     Label {
@@ -202,7 +201,7 @@ ApplicationWindow {
                     host.send({op:"update",install:win.canUpdate})
                 }
             }
-            ActionButton { text: "Rescan"; onClicked: host.send({op:"refresh"}) }
+            ActionButton { text: "Runtime setup"; onClicked: setup.open() }
             Label { text: "v0.2.0   /   Preview"; color: "#92a7cb"; Layout.topMargin: 14 }
         }
     }
@@ -245,6 +244,11 @@ ApplicationWindow {
                 placeholderText: "Search instances"
                 leftPadding: 12
                 background: Rectangle { color: "white"; radius: 7; border.color: search.activeFocus ? win.blue : "#d4ddea" }
+            }
+            ActionButton {
+                visible: win.live.length>0
+                text:"Stop all"
+                onClicked: stopAll.open()
             }
             ActionButton { text: "List"; primary: !win.grid; onClicked: win.grid=false }
             ActionButton { text: "Grid"; primary: win.grid; onClicked: win.grid=true }
@@ -403,7 +407,7 @@ ApplicationWindow {
                 SpinBox { id: ram; from: 1; to: 16; value: 2 }
             }
             RowLayout {
-                ComboBox { id:renderer; model:["auto","host","software","swiftshader"]; Layout.fillWidth:true }
+                ComboBox { id:renderer; model:["auto","host","software","swiftshader","swangle"]; Layout.fillWidth:true }
                 ComboBox { id:network; model:["Full","LTE","Edge"]; Layout.fillWidth:true }
             }
             TextField { id:dns; Layout.fillWidth:true; placeholderText:"Optional DNS server (IPv4)" }
@@ -439,6 +443,48 @@ ApplicationWindow {
         Label { text: "Only this profile will be removed. Android files stay on disk." }
         onAccepted: host.send({op:"remove",id:win.chosen.uid})
     }
+    Dialog {
+        id: setup
+        title: "Android runtime"
+        width: 580
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Close
+        ColumnLayout {
+            width: parent.width
+            spacing: 14
+            Label {
+                text: win.whpx ? "Windows hypervisor detected" : "Check BIOS virtualization and Windows Hypervisor Platform"
+                color: win.whpx ? "#04775a" : "#8a461d"
+                font.bold:true
+            }
+            Label {
+                text: win.managed ? "Android 13 image found" : "Managed Android 13 image not found"
+                color: win.managed ? "#04775a" : "#8a461d"
+            }
+            Label {
+                Layout.fillWidth:true
+                wrapMode:Text.Wrap
+                text:"You can link an existing AVD or create a private device using Android 13. For the SDK route, use the official command-line tools and Java 17. Install the following packages in the SDK selected by ANDROID_HOME. Review the license prompts before accepting."
+            }
+            TextArea {
+                Layout.fillWidth:true
+                readOnly:true
+                selectByMouse:true
+                wrapMode:TextEdit.Wrap
+                text:'sdkmanager "platform-tools" "emulator" "system-images;android-33;default;x86_64"'
+            }
+            Label {
+                Layout.fillWidth:true
+                wrapMode:Text.Wrap
+                text:"Alternatively set ANDROLATOR_RUNTIME to your assembled runtime folder. Restart after environment changes. Renderer: auto is recommended. Host uses your GPU, swiftshader supports software rendering, and swangle requests the ANGLE backend on supported builds."
+            }
+            RowLayout {
+                ActionButton { text:"Official tools"; onClicked:Qt.openUrlExternally("https://developer.android.com/studio#command-tools") }
+                ActionButton { text:"Rescan"; primary:true; onClicked:host.send({op:"refresh"}) }
+            }
+        }
+    }
     Native.FileDialog {
         id: apk
         title: "Install trusted APK"
@@ -472,6 +518,15 @@ ApplicationWindow {
             required property string modelData
             Shortcut { sequence: keyItem.modelData; enabled:remote.opened; onActivated:win.keypress([19,20,21,22,23,4][keyItem.index]) }
         }
+    }
+    Dialog {
+        id:stopAll
+        anchors.centerIn:parent
+        title:"Stop all managed sessions?"
+        modal:true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label { text:"Unsaved work in active Android apps may be lost." }
+        onAccepted: win.live.forEach(r=>host.send({op:"stop",id:r.uid}))
     }
     Dialog {
         id:exitWarning
