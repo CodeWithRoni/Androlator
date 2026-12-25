@@ -2,7 +2,7 @@ name: Build Windows Installer (EXE)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'draft/androlator-runtime']
   pull_request:
 permissions:
   contents: read
@@ -48,7 +48,7 @@ jobs:
           if ($app.ExitCode -ne 0) { throw "Installed application failed ($($app.ExitCode))" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Androlator-Setup-x64
+          name: Androlator-Setup-x64-${{ github.run_number }}
           path: installer/Androlator-Setup-x64.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
