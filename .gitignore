@@ -8,3 +8,7 @@
 .env
 *.avd/
 *.img
+guest/launcher/.gradle/
+guest/launcher/build/
+guest/launcher/local.properties
+instances/

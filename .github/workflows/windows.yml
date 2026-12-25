@@ -21,6 +21,8 @@ jobs:
       - run: cargo test --workspace
       - run: cmake -S . -B build -A x64
       - run: cmake --build build --config Release --parallel
+      - name: Test profile persistence and validation
+        run: node tests/contract/sessions.mjs build/Release/androlatord.exe
       - name: Package and test startup
         shell: pwsh
         run: |
