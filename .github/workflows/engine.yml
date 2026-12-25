@@ -1,0 +1,39 @@
+name: Windows Android engine from source
+on:
+  workflow_dispatch:
+  push:
+    branches: [draft/androlator-runtime]
+    paths: ['.github/workflows/engine.yml','engine/build/windows.ps1','engine/build/sync.py']
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-2022
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the Windows subset of the official emu-dev manifest
+        run: |
+          $root = Join-Path (Split-Path -Qualifier $env:RUNNER_TEMP) '\aemu'
+          echo "AEMU_ROOT=$root" >> $env:GITHUB_ENV
+          python engine/build/sync.py "$root"
+      - name: Compile QEMU and Android plugins
+        run: ./engine/build/windows.ps1 -Source $env:AEMU_ROOT -Output "$env:RUNNER_TEMP/product"
+      - name: Check Windows executable
+        run: |
+          Expand-Archive "$env:RUNNER_TEMP/product/engine.zip" "$env:RUNNER_TEMP/unpacked"
+          $exe=Get-ChildItem "$env:RUNNER_TEMP/unpacked" -Recurse -File -Filter emulator.exe | Select-Object -First 1
+          if(!$exe){throw 'Missing emulator.exe'}
+          & $exe.FullName -version
+          if($LASTEXITCODE){throw 'Emulator check failed'}
+          Copy-Item "$env:AEMU_ROOT/revisions.json" "$env:RUNNER_TEMP/product/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-engine-source-build
+          path: ${{ runner.temp }}/product/
+          if-no-files-found: error
