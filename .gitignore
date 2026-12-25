@@ -1,0 +1,10 @@
+/build/
+/target/
+/dist/
+/installer/
+*.user
+*.db*
+*.log
+.env
+*.avd/
+*.img

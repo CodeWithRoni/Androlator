@@ -1,0 +1,58 @@
+name: Build Windows Installer (EXE)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+      - run: node --test tests/dashboard.cjs
+      - run: cargo test --workspace
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - name: Package and test startup
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist
+          Copy-Item build/Release/*.exe dist/
+          windeployqt --release --qmldir apps/desktop dist/Androlator.exe
+          if ($LASTEXITCODE -ne 0) { throw "Qt deployment failed" }
+          $env:QT_QUICK_BACKEND = "software"
+          $proc = Start-Process -FilePath "$PWD/dist/Androlator.exe" -ArgumentList "--smoke" -Wait -PassThru -WindowStyle Hidden
+          if ($proc.ExitCode -ne 0) { throw "Smoke test failed" }
+      - name: Compile and smoke-test Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          }
+          & $iscc packaging/windows/setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
+          $dest = Join-Path $env:RUNNER_TEMP "AndrolatorTest"
+          $setup = Start-Process -FilePath "$PWD/installer/Androlator-Setup-x64.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=""$dest""" -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Test installation failed" }
+          $env:QT_QUICK_BACKEND = "software"
+          $app = Start-Process -FilePath "$dest/Androlator.exe" -WorkingDirectory $dest -ArgumentList "--smoke" -WindowStyle Hidden -Wait -PassThru
+          if ($app.ExitCode -ne 0) { throw "Installed application failed ($($app.ExitCode))" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Androlator-Setup-x64
+          path: installer/Androlator-Setup-x64.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Androlator-Windows-x64-preview
+          path: dist/
+          if-no-files-found: error
