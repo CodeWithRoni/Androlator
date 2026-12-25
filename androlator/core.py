@@ -90,8 +90,10 @@ def is_ready():
 
 def tool_env():
     env = os.environ.copy()
-    env.update(JAVA_HOME=str(JAVA), ANDROID_HOME=str(SDK),
-               ANDROID_SDK_ROOT=str(SDK), ANDROID_AVD_HOME=str(AVD_HOME))
+    env.update(ANDROID_HOME=str(SDK), ANDROID_SDK_ROOT=str(SDK),
+               ANDROID_AVD_HOME=str(AVD_HOME))
+    if WINDOWS:
+        env["JAVA_HOME"] = str(JAVA)
     return env
 
 
