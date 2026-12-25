@@ -1,0 +1,42 @@
+name: Android 13 device lifecycle
+on:
+  workflow_dispatch:
+  push:
+    branches: ['draft/androlator-runtime', main]
+    paths: ['crates/**', 'guest/**', 'tests/hardware/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build Kotlin Home
+        run: gradle -p guest/launcher assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Androlator-Home-debug
+          path: guest/launcher/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Prepare KVM and Android 13
+        run: |
+          test -c /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          sdkmanager "system-images;android-33;default;x86_64" "emulator" "platform-tools"
+          adb start-server
+      - run: cargo build -p androlatord
+      - name: Boot, install, launch, stop, boot and verify persistence
+        run: node tests/hardware/boot.mjs guest/launcher/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: device-logs
+          path: instances/*.log

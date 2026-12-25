@@ -1,0 +1,8 @@
+android_app {
+    name: "AndrolatorHome",
+    srcs: ["src/main/java/**/*.kt"],
+    manifest: "src/main/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "29",
+    optimize: { enabled: false },
+}

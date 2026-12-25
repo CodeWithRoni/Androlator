@@ -24,6 +24,8 @@ fn output(cmd:&mut Command,secs:u64)->Result<String>{
     if !out.status.success(){return Err("Android command failed".into());}
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
+const EMU:&str=if cfg!(windows){"emulator/emulator.exe"}else{"emulator/emulator"};
+const ADB:&str=if cfg!(windows){"platform-tools/adb.exe"}else{"platform-tools/adb"};
 fn sdk()->Option<PathBuf>{
     let mut roots=Vec::new();
     if let Ok(p)=std::env::current_exe(){roots.push(p.parent()?.join("runtime"));}
@@ -34,7 +36,7 @@ fn sdk()->Option<PathBuf>{
             roots.push(p);
         }
     }
-    roots.into_iter().find(|p|p.is_absolute() && p.join("emulator/emulator.exe").is_file() && p.join("platform-tools/adb.exe").is_file())
+    roots.into_iter().find(|p|p.is_absolute() && p.join(EMU).is_file() && p.join(ADB).is_file())
 }
 #[derive(Default,Clone)]
 struct Status{state:String,detail:String}
@@ -55,7 +57,7 @@ impl Manager{
         self.managed=false;
         if let Some(root)=&self.root{
             self.managed=custom::image_ready(root);
-            let mut cmd=tool(&root.join("emulator/emulator.exe"));
+            let mut cmd=tool(&root.join(EMU));
             let lines=output(cmd.arg("-list-avds"),10).unwrap_or_default();
             self.devices=lines.lines().map(str::trim).filter(|n|valid_avd(n)).map(str::to_string).collect();
         }
@@ -95,7 +97,7 @@ impl Manager{
             !self.sessions.values().any(|s|s.port==*p && !s.thread.is_finished()) &&
             TcpListener::bind(("127.0.0.1",*p)).is_ok() && TcpListener::bind(("127.0.0.1",*p+1)).is_ok()
         }).ok_or("No free emulator ports")?;
-        let mut cmd=tool(&root.join("emulator/emulator.exe"));
+        let mut cmd=tool(&root.join(EMU));
         let avd=row["avd"].as_str().ok_or("Missing device")?;
         let name=if avd=="@managed" && self.managed{
             cmd.env("ANDROID_AVD_HOME",&self.home).env("ANDROID_HOME",&root).env("ANDROID_SDK_ROOT",&root);
@@ -104,6 +106,7 @@ impl Manager{
         let args=launch_args(row,port,&name)?;
         fs::create_dir_all(&self.home)?;
         let log=fs::File::create(self.home.join(format!("{id}.log")))?;
+        #[cfg(not(windows))] cmd.args(["-no-window","-no-audio","-no-snapshot","-no-boot-anim"]);
         cmd.args(args).stdout(log.try_clone()?).stderr(log);
         let child=cmd.spawn()?;
         let status=Arc::new(Mutex::new(Status{state:"Booting".into(),detail:String::new()}));
@@ -126,7 +129,7 @@ fn launch_args(row:&Value,port:u16,name:&str)->Result<Vec<String>>{
 }
 fn watch(mut child:Child,root:PathBuf,port:u16,name:String,status:Arc<Mutex<Status>>,rx:mpsc::Receiver<Action>){
     let serial=format!("emulator-{port}");
-    let adb=||{let mut cmd=tool(&root.join("platform-tools/adb.exe"));cmd.args(["-s",&serial]);cmd};
+    let adb=||{let mut cmd=tool(&root.join(ADB));cmd.args(["-s",&serial]);cmd};
     let owns=||output(adb().args(["emu","avd","name"]),3).is_ok_and(|s|s.lines().next()==Some(name.as_str()));
     let report=|state:&str,detail:&str|{*status.lock().unwrap()=Status{state:state.into(),detail:detail.into()};};
     let started=Instant::now();
