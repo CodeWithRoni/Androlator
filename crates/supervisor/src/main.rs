@@ -103,6 +103,7 @@ fn dispatch(db:&Connection,m:&mut runtime::Manager,q:&Value)->Result<Value>{
 fn main() -> Result<()> {
     let path = PathBuf::from(std::env::args_os().nth(1).ok_or("Database path required")?);
     let smoke=path==std::path::Path::new(":memory:");
+    let path=if smoke || path.is_absolute(){path}else{std::env::current_dir()?.join(path)};
     let mut manager=runtime::Manager::new(path.with_file_name("instances"),smoke);
     let db = Connection::open(&path)?;
     init(&db)?;

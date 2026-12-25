@@ -39,6 +39,11 @@ jobs:
       - run: cargo build -p androlatord
       - name: Boot, install, launch, stop, boot and verify persistence
         run: node tests/hardware/boot.mjs guest/launcher/build/outputs/apk/debug/*.apk
+      - name: Inspect disk allocation
+        if: always()
+        run: |
+          du -ah instances | sort -h | tail -25 || true
+          tail -60 instances/*.log || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

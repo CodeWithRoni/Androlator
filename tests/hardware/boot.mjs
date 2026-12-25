@@ -36,11 +36,23 @@ try{
   assert.match(adb('shell','am','start','-W','-n',home),/Status: ok/)
   await wait(2500)
   assert.match(adb('shell','dumpsys','activity','activities'),/ResumedActivity.*dev\.androlator\.home/i)
+  assert.match(adb('shell','pm','path','dev.androlator.home'),/package:/)
+  adb('shell','touch','/data/local/tmp/androlator-persist')
   await ask('stop',{id})
   await until('Stopped')
   await ask('start',{id})
   await until('Running')
+  adb('shell','test','-f','/data/local/tmp/androlator-persist')
+  let found=false
+  for(let retry=0;retry<15;retry++){
+    if(adb('shell','pm','list','packages','dev.androlator.home').includes('package:dev.androlator.home')){
+      found=true;break
+    }
+    await wait(1000)
+  }
+  assert.ok(found,'Launcher package missing after cold boot')
   assert.match(adb('shell','pm','path','dev.androlator.home'),/package:/)
+  assert.match(adb('shell','am','start','-W','-n',home),/Status: ok/)
   await ask('stop',{id})
   await until('Stopped')
 }finally{child.stdin.end()}

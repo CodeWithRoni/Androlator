@@ -102,11 +102,14 @@ impl Manager{
         let avd=row["avd"].as_str().ok_or("Missing device")?;
         let name=if avd=="@managed" && self.managed{
             cmd.env("ANDROID_AVD_HOME",&self.home).env("ANDROID_HOME",&root).env("ANDROID_SDK_ROOT",&root);
-            custom::prepare(&self.home,id,row["kind"]=="Tablet")?
+            let managed=custom::prepare(&self.home,id,row["kind"]=="Tablet")?;
+            let dir=self.home.join(format!("{managed}.avd"));
+            cmd.arg("-datadir").arg(&dir).arg("-data").arg(dir.join("userdata-qemu.img"));
+            managed
         }else if self.devices.iter().any(|d|d==avd){avd.to_string()}else{return Err("Device unavailable".into())};
         let args=launch_args(row,port,&name)?;
         fs::create_dir_all(&self.home)?;
-        let log=fs::File::create(self.home.join(format!("{id}.log")))?;
+        let log=fs::OpenOptions::new().create(true).append(true).open(self.home.join(format!("{id}.log")))?;
         #[cfg(not(windows))] cmd.args(["-no-window","-no-audio","-no-snapshot","-no-boot-anim"]);
         cmd.args(args).stdout(log.try_clone()?).stderr(log);
         let child=cmd.spawn()?;
@@ -147,8 +150,11 @@ fn watch(mut child:Child,root:PathBuf,port:u16,name:String,status:Arc<Mutex<Stat
         match rx.recv_timeout(Duration::from_millis(if ready{350}else{1300})){
             Ok(Action::Stop)|Err(mpsc::RecvTimeoutError::Disconnected)=>{
                 report("Stopping","");
-                if owns(){let _=output(adb().args(["emu","kill"]),4);}
-                for _ in 0..50{
+                if owns(){
+                    if ready {let _=output(adb().args(["shell","sync"]),15);}
+                    let _=output(adb().args(["emu","kill"]),8);
+                }
+                for _ in 0..200{
                     if matches!(child.try_wait(),Ok(Some(_))){break;}
                     thread::sleep(Duration::from_millis(100));
                 }
@@ -158,7 +164,7 @@ fn watch(mut child:Child,root:PathBuf,port:u16,name:String,status:Arc<Mutex<Stat
                 match action{
                     Action::Install(path)=>{
                         report("Installing","");
-                        let ok=output(adb().arg("install").arg(path),120).is_ok_and(|s|s.contains("Success"));
+                        let ok=output(adb().args(["install","--no-incremental"]).arg(path),120).is_ok_and(|s|s.contains("Success"));
                         report("Running",if ok{"APK installed"}else{"Installation failed"});
                     }
                     Action::Key(key)=>{let _=output(adb().args(["shell","input","keyevent",&key.to_string()]),4);}
