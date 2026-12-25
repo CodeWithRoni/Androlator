@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'draft/androlator-runtime']
-    paths-ignore: ['guest/**','docs/**','tests/hardware/**','.github/workflows/android.yml','.github/workflows/source-readiness.yml','.github/workflows/engine.yml']
+    paths-ignore: ['guest/**','docs/**','tests/hardware/**','.github/workflows/android.yml','.github/workflows/source-readiness.yml','.github/workflows/engine.yml','engine/build/sync.py','engine/build/windows.ps1']
   pull_request:
 permissions:
   contents: read
@@ -68,6 +68,24 @@ jobs:
           $env:QT_QUICK_BACKEND = "software"
           $app = Start-Process -FilePath "$dest/Androlator.exe" -WorkingDirectory $dest -ArgumentList "--smoke" -WindowStyle Hidden -Wait -PassThru
           if ($app.ExitCode -ne 0) { throw "Installed application failed ($($app.ExitCode))" }
+      - name: Validate offline installer layout with test data only
+        shell: pwsh
+        run: |
+          $fixture = "$env:RUNNER_TEMP/fixture"
+          foreach ($dir in 'engine','tools','guest') { New-Item -ItemType Directory -Path "$fixture/$dir" -Force }
+          foreach ($file in 'engine/emulator.exe','tools/adb.exe','guest/kernel-ranchu','guest/ramdisk.img','guest/system.img','guest/userdata.img') {
+            Set-Content -LiteralPath "$fixture/$file" -Value 'layout test only'
+          }
+          $runtime = "$fixture/assembled"
+          ./engine/build/assemble.ps1 -EmulatorDir "$fixture/engine" -ImageDir "$fixture/guest" -PlatformTools "$fixture/tools" -Destination $runtime
+          ./packaging/windows/offline.ps1 -Runtime $runtime -CheckOnly
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc "/O$fixture" '/DOffline=1' "/DRuntimeRoot=$runtime" packaging/windows/setup.iss
+          if ($LASTEXITCODE) {throw 'Offline layout compilation failed'}
+          $location = "$fixture/installation"
+          $result = Start-Process -FilePath "$fixture/Androlator-Offline-x64.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=""$location""" -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) {throw 'Offline layout installation failed'}
+          ./packaging/windows/offline.ps1 -Runtime "$location/runtime" -CheckOnly
       - uses: actions/upload-artifact@v4
         with:
           name: Androlator-Setup-x64-${{ github.run_number }}

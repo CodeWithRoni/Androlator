@@ -1,0 +1,5 @@
+Androlator 0.3 - Offline development build
+
+Includes the assembled Windows x64 Android runtime and a private Android 13 system image.
+No separate SDK installation is needed. Enable Windows Hypervisor Platform and CPU virtualization before booting a guest.
+Profiles and guest disks are preserved during uninstall.

@@ -10,18 +10,26 @@ ArchitecturesInstallIn64BitMode=x64
 MinVersion=10.0
 DisableProgramGroupPage=yes
 OutputDir=..\..\installer
+#ifdef Offline
+OutputBaseFilename=Androlator-Offline-x64
+InfoBeforeFile=offline.txt
+#else
 OutputBaseFilename=Androlator-Setup-x64
+InfoBeforeFile=preview.txt
+#endif
 UninstallDisplayIcon={app}\Androlator.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-InfoBeforeFile=preview.txt
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
-Source: "..\..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\dist\*"; Excludes: "\runtime\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef Offline
+Source: "{#RuntimeRoot}\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 
 [Icons]
 Name: "{userprograms}\Androlator"; Filename: "{app}\Androlator.exe"
