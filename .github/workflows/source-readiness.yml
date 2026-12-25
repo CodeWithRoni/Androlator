@@ -1,0 +1,33 @@
+name: Android source build readiness
+on:
+  workflow_dispatch:
+  push:
+    branches: [draft/androlator-runtime]
+    paths: ['.github/workflows/source-readiness.yml']
+permissions:
+  contents: read
+jobs:
+  aosp:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check AOSP build space
+        run: |
+          df -h /
+          free -h
+          available=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1)
+          if (( available < 400000000000 )); then
+            echo "::warning::Full Android source build unavailable. Free bytes: $available"
+            echo "AOSP build blocked. Free bytes: $available. Required: 400000000000." >> "$GITHUB_STEP_SUMMARY"
+          fi
+  engine:
+    runs-on: windows-2022
+    steps:
+      - name: Inspect Windows build requirements
+        run: |
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Free
+          Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory
+          $url = 'https://android.googlesource.com/platform/hardware/generic/goldfish/+/refs/heads/emu-dev/development/windows/setup_dev_machine.ps1?format=TEXT'
+          $encoded = (Invoke-RestMethod -Uri $url -TimeoutSec 30)
+          $doc = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded))
+          $doc -split "`n" | Select-String 'repo init|repo sync|googlesource|manifest|[0-9]GB|emu-dev|git clone|storage|disk space|gclient'
+          "Preflight only. Android source builds are separate from SDK runtime tests." >> $env:GITHUB_STEP_SUMMARY
